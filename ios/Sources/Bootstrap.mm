@@ -71,7 +71,7 @@
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{[self askToStart];});return;
     }
     _presenting=YES;
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Запустить твик?" message:@"Vision + Core ML: отслеживание рук для SteamVR" preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Запустить твик?" message:@"MediaPipe Core ML: отслеживание рук для SteamVR" preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Нет" style:UIAlertActionStyleCancel handler:^(UIAlertAction *a){
         self.decided=YES;self.presenting=NO;NSLog(@"VH declined; VRidge continues without tracking");
     }]];

@@ -36,7 +36,7 @@ def main():
             if isinstance(port,int) and 1<=port<=65535:
                 if cfg['glassvr'][side+'_port']!=port:log.warning('Aligning %s UDP port with installed GlassVR: %d',side,port)
                 cfg['glassvr'][side+'_port']=port
-    log.info('Hand roles: Vision chirality with temporal association; independent Core ML fingers')
+    log.info('Hand roles: model handedness with temporal association')
     log.info('GlassVR UDP ports: left=%d right=%d',cfg['glassvr']['left_port'],cfg['glassvr']['right_port'])
     server=Server(**cfg['network']); decoder=Decoder(**cfg.get('reconstruction',{})); identity=Identity()
     filters={s:PoseFilter(**cfg['filter']) for s in (1,2)}; glass=GlassVR(**cfg['glassvr']); space=Space(cfg['space'],Path(args.config).resolve().parent/'vision-hybrid-centering.json')

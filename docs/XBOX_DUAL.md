@@ -1,4 +1,4 @@
-# Current Xbox layout (supersedes the original README mapping)
+# Xbox layout
 
 Both hands receive input independently with `mapping.layout: dual`.
 
@@ -16,6 +16,6 @@ behavior depends on the game's SteamVR binding for Index B. Trackpads are unused
 Disconnect releases both hands. InputManager still suppresses input for a hand
 without a recent tracked pose.
 
-In 3.0 holding Back+Start continuously centers each visible hand toward the HMD
+Holding Back+Start continuously centers each visible hand toward the HMD
 look direction. Release saves vision-hybrid-centering.json. Both System buttons
-are suppressed during the chord until both are released. See README and HYBRID_3.md.
+are suppressed during the chord until both are released. See the [README](../README.md#xbox-и-центровка).

@@ -1,4 +1,4 @@
-# Vision controls pose; Core ML controls only fingers. MCP breadth in metres.
+# Palm width for pose reconstruction is measured across the MCP joints, in metres.
 reconstruction:
   palm_width_m: 0.085
   max_reprojection_px: 12.0

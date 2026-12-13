@@ -40,8 +40,8 @@ class Space:
                 loaded[side]=Rotation.from_quat(q)
                 if side in observed:loaded[side]=loaded[side]*Rotation.from_quat(tip)*self.aim_tip[side].inv()
             self.grip=loaded;self.centered_sides=observed
-            logging.getLogger(__name__).info('Loaded VisionHybrid centering: %s',self.calibration_path)
-        except (OSError,ValueError,KeyError,TypeError):logging.getLogger(__name__).exception('Ignoring invalid VisionHybrid centering; keeping defaults')
+            logging.getLogger(__name__).info('Loaded centering: %s',self.calibration_path)
+        except (OSError,ValueError,KeyError,TypeError):logging.getLogger(__name__).exception('Ignoring invalid centering; keeping defaults')
     def center_orientation(self,q,t,side):
         if side not in self.grip:raise ValueError('invalid hand side')
         hand=np.asarray(q,float)
@@ -68,7 +68,7 @@ class Space:
                 os.replace(temporary,self.calibration_path)
             except OSError:
                 temporary.unlink(missing_ok=True);raise
-        logging.getLogger(__name__).info('VisionHybrid centering XYZW: %s; saved=%s',json.dumps(data['hands']),self.calibration_path)
+        logging.getLogger(__name__).info('Centering XYZW: %s; saved=%s',json.dumps(data['hands']),self.calibration_path)
         self.center_dirty=False;return True
     def start(self):
         if not self.static:
@@ -126,4 +126,4 @@ class Space:
         if not self.static and hasattr(self,'thread'): self.thread.join(3)
         if self.center_dirty:
             try:self.save_centering()
-            except OSError:logging.getLogger(__name__).exception('Could not save VisionHybrid centering')
+            except OSError:logging.getLogger(__name__).exception('Could not save centering')

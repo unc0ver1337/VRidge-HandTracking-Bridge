@@ -1,4 +1,4 @@
-"""Vision palm pose and independent, timestamped Core ML articulation.
+"""Palm pose and timestamped finger articulation.
 
 Five palm anchors drive planar PnP. Finger tips and neural world geometry never
 enter controller pose estimation. Monocular depth uses the configured MCP width.
@@ -8,7 +8,12 @@ import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
 from .pose import Estimate
-from .mediapipe import bend
+def bend(a, b):
+    length = np.linalg.norm(a) * np.linalg.norm(b)
+    if length < 1e-8:
+        raise ValueError('degenerate finger segment')
+    return np.arccos(np.clip(np.dot(a, b) / length, -1, 1))
+
 
 IDS = np.array([0, 5, 9, 13, 17])
 PALM = np.array([[0, 0, 0], [.0425, .085, 0], [.012, .095, 0],
@@ -24,10 +29,10 @@ class Decoder:
 
     def decode(self, hand, side, frame):
         started = time.perf_counter()
-        if not frame.flags & 2: raise ValueError('hybrid Vision frame required')
+        if not frame.flags & 2: raise ValueError('MPBR/v3 palm landmarks required')
         points = np.asarray(hand.points, dtype=float)
-        if side not in (1, 2) or points.shape != (21, 3): raise ValueError('Vision hand shape')
-        if not np.isfinite(points).all() or np.min(points[IDS, 2]) < .35: raise ValueError('Vision palm occluded')
+        if side not in (1, 2) or points.shape != (21, 3): raise ValueError('invalid hand shape')
+        if not np.isfinite(points).all() or np.min(points[IDS, 2]) < .35: raise ValueError('palm occluded or landmarks invalid')
         obj = self.model.copy()
         if side == 1: obj[:, 0] *= -1
         fx, fy, cx, cy = frame.intrinsics
@@ -55,7 +60,7 @@ class Decoder:
         if not candidates:
             # Never extrapolate stale pose after loss. A short ambiguity may hold
             # orientation only; translation still needs a valid geometric solution.
-            raise ValueError('Vision pose ambiguous or reprojection rejected')
+            raise ValueError('palm pose ambiguous or reprojection rejected')
         candidates.sort(key=lambda v: v[0])
         _, error, pos, rot = candidates[0]
         ambiguity = len(candidates) > 1 and abs(candidates[1][1]-error) < 1.
@@ -73,7 +78,7 @@ class Decoder:
         age = frame.capture - hand.finger_capture
         if hand.finger_capture > 0 and -.01 <= age <= .25 and world.shape == (21, 3) and np.isfinite(world).all():
             # Articulation gets its OWN palm basis from the SAME neural sample.
-            # Subtracting a Vision rotation from older neural joints smears fingers.
+            # Keep the articulation basis independent of the filtered controller rotation.
             x = (world[5]-world[17]) * (-1 if side == 1 else 1)
             y = world[9]-world[0]
             if np.linalg.norm(x) > .005 and np.linalg.norm(y) > .005:

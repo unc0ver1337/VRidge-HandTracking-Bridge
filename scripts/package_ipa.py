@@ -10,7 +10,7 @@ LOAD_PATH='@executable_path/Frameworks/VRidgeHandTracking.dylib'
 
 def coreml_info(info):
     info['CFBundleDisplayName']='VRidge Hand Tracking 3.0'
-    info['NSCameraUsageDescription']='Vision tracks hand pose and Core ML tracks fingers while VRidge streams VR.'
+    info['NSCameraUsageDescription']='The camera tracks hands for SteamVR while VRidge streams VR.'
     info['NSLocalNetworkUsageDescription']='Find the GlassVR iPhone Bridge and stream hand tracking.'
     info['NSBonjourServices']=sorted((set(info.get('NSBonjourServices',[]))-{'_vhbridge._udp'})|{'_mpbridge._udp'})
     if int(str(info.get('MinimumOSVersion','0')).split('.')[0])<16:info['MinimumOSVersion']='16.0'

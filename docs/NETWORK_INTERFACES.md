@@ -9,7 +9,7 @@ supported. UDP listens on 0.0.0.0 by default.
 
 Keep `network.advertise_ip: null` and `network.bind_ip: 0.0.0.0` for automatic
 all-interface discovery. An explicit advertise_ip or bind_ip remains a deliberate
-single-interface override. 2.0 requires a MediaPipe MPBR/v2 client; old Vision VHBR clients must be replaced.
+single-interface override. The bridge accepts iOS clients using MPBR/v3.
 
 Windows may classify Wi-Fi/hotspot as Public. Run
 `scripts/allow_local_network.ps1` as Administrator once to allow inbound UDP39580

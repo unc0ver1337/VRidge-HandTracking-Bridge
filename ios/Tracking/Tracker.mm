@@ -3,24 +3,16 @@
 #import <AVFoundation/AVFoundation.h>
 #import "CoreMLTracker.h"
 #import <CoreImage/CoreImage.h>
-#import <ImageIO/ImageIO.h>
 #import <simd/simd.h>
-#import "VisionHands.h"
-#include <mutex>
 #include <map>
 #include <atomic>
-#include <chrono>
 
 @interface VHTracker () <AVCaptureVideoDataOutputSampleBufferDelegate>
 @end
 @implementation VHTracker {
     AVCaptureSession *_session; AVCaptureDevice *_camera;
-    dispatch_queue_t _captureQueue; dispatch_queue_t _inferenceQueue; dispatch_queue_t _fingerQueue;
+    dispatch_queue_t _captureQueue; dispatch_queue_t _inferenceQueue;
     VHCoreMLTracker *_request; CIContext *_context;
-    VNDetectHumanHandPoseRequest *_vision;
-    std::atomic_bool _fingerBusy; double _lastFinger;
-    struct FingerSample {corehands::Hand hand;double capture;corehands::Point wrist;};
-    std::mutex _fingerMutex;std::map<int,FingerSample> _fingers;
     struct Track {corehands::Point wrist;double capture;int side;};
     std::map<uint32_t,Track> _tracks;uint32_t _nextTrack;
     NSDictionary *_settings; std::atomic_bool _busy; std::atomic_bool _wanted;
@@ -32,14 +24,17 @@
 - (instancetype)initWithSettings:(NSDictionary *)settings {
     if((self=[super init])){
         _settings=settings; _captureQueue=dispatch_queue_create("vh.capture",DISPATCH_QUEUE_SERIAL); _inferenceQueue=dispatch_queue_create("vh.mediapipe",DISPATCH_QUEUE_SERIAL);
-        _fingerQueue=dispatch_queue_create("vh.fingers",DISPATCH_QUEUE_SERIAL);
-        _vision=[VNDetectHumanHandPoseRequest new];_vision.maximumHandCount=2;
-        _fingerBusy=false;_lastFinger=0;_nextTrack=1;
-        _busy=false; _wanted=false; _pool=nullptr; _width=640; _height=480;
-        dispatch_async(_fingerQueue,^{
-        NSError *modelError=nil;
-        self->_request=[[VHCoreMLTracker alloc] initWithBundle:NSBundle.mainBundle skeletonOnly:YES error:&modelError];
-        if(!self->_request)NSLog(@"Core ML model unavailable: %@",modelError);
+
+        _nextTrack = 1;
+        _busy = false;
+        _wanted = false;
+        _pool = nullptr;
+        _width = 640;
+        _height = 480;
+        dispatch_async(_inferenceQueue, ^{
+            NSError *error = nil;
+            self->_request = [[VHCoreMLTracker alloc] initWithBundle:NSBundle.mainBundle error:&error];
+            if (!self->_request) NSLog(@"Core ML models unavailable: %@", error);
         });
         _context=[CIContext contextWithOptions:@{kCIContextCacheIntermediates:@NO}];
         _hostSessions=[NSHashTable weakObjectsHashTable];
@@ -118,9 +113,7 @@
     // Only this tweak's own session. Existing host capture sessions are observed,
     // never stopped, swizzled, or reconfigured.
     [_session stopRunning]; _session=nil; _camera=nil;
-    dispatch_sync(_inferenceQueue,^{self->_tracks.clear();});
-    dispatch_sync(_fingerQueue,^{[self->_request reset];});
-    {std::lock_guard<std::mutex> lock(_fingerMutex);_fingers.clear();}_lastFinger=0;
+    dispatch_sync(_inferenceQueue,^{self->_tracks.clear(); [self->_request reset];});
     if(_pool){CVPixelBufferPoolRelease(_pool);_pool=nullptr;}
 }
 - (void)hostStarted:(NSNotification *)n {
@@ -181,80 +174,70 @@
         header.flags|=1;float f=(float)(sw/(2*tan((_camera.geometricDistortionCorrectionEnabled?_camera.activeFormat.geometricDistortionCorrectedVideoFieldOfView:_camera.activeFormat.videoFieldOfView)*M_PI/360)));
         header.fx=header.fy=f*scale;header.cx=_width*.5;header.cy=_height*.5;
     }
-    dispatch_async(_inferenceQueue,^{ @autoreleasepool {
-        if(!self->_wanted){CVPixelBufferRelease(scaled);self->_busy=false;return;}
-        const auto begin=std::chrono::steady_clock::now();NSError *error=nil;
-        VNImageRequestHandler *handler=[[VNImageRequestHandler alloc]initWithCVPixelBuffer:scaled orientation:kCGImagePropertyOrientationUp options:@{}];
-        BOOL ok=[handler performRequests:@[self->_vision] error:&error];
-        std::vector<corehands::Hand> regions;std::vector<VHHand> records;
-        NSArray<VNHumanHandPoseObservation *> *observations=self->_vision.results;
-        for(auto i=self->_tracks.begin();i!=self->_tracks.end();){
-            if(header.capture-i->second.capture>.7)i=self->_tracks.erase(i);else ++i;
-        }
-        {std::lock_guard<std::mutex> lock(self->_fingerMutex);
-            for(auto i=self->_fingers.begin();i!=self->_fingers.end();){
-                if(header.capture-i->second.capture>.35)i=self->_fingers.erase(i);else ++i;
+    dispatch_async(_inferenceQueue, ^{
+        @autoreleasepool {
+            if (!self->_wanted) {
+                CVPixelBufferRelease(scaled);
+                self->_busy = false;
+                return;
             }
-        }
-        std::vector<uint32_t> used;
-        if(ok)for(const auto&record:hybrid::extract(observations)){
-            VHHand hand=record.wire;auto region=record.region;
-            float best=.32f;uint32_t identity=0;
-            for(const auto&track:self->_tracks){
-                if(std::find(used.begin(),used.end(),track.first)!=used.end())continue;
-                float dx=region.landmarks[0].x-track.second.wrist.x,dy=region.landmarks[0].y-track.second.wrist.y;
-                float cost=std::hypot(dx,dy)+(hand.side==track.second.side?0:.06f);
-                if(cost<best){best=cost;identity=track.first;}
+
+            NSError *error = nil;
+            std::vector<corehands::Hand> observations;
+            if (self->_request) {
+                observations = [self->_request process:scaled capture:header.capture error:&error];
             }
-            if(!identity)identity=self->_nextTrack++;
-            used.push_back(identity);hand.identity=identity;region.identity=identity;
-            self->_tracks[identity]={region.landmarks[0],header.capture,hand.side};
-            // The cache is stamped with the inference SOURCE frame. A result is
-            // never labelled as current just because it completed this frame.
-            {std::lock_guard<std::mutex> lock(self->_fingerMutex);
-                auto found=self->_fingers.find(hand.identity);
-                if(found!=self->_fingers.end()){
-                    const auto&f=found->second;
-                    double age=header.capture-f.capture;
-                    double dx=f.wrist.x-region.landmarks[0].x,dy=f.wrist.y-region.landmarks[0].y;
-                    if(age>=0&&age<=.25&&dx*dx+dy*dy<.0225){
-                        hand.fingerCapture=f.capture;
-                        for(int j=0;j<21;j++){const auto&w=f.hand.world[j];hand.world[j][0]=w.x;hand.world[j][1]=w.y;hand.world[j][2]=w.z;}
+            CVPixelBufferRelease(scaled);
+            if (error) NSLog(@"Core ML frame: %@", error);
+
+            for (auto track = self->_tracks.begin(); track != self->_tracks.end();) {
+                if (header.capture - track->second.capture > .7) track = self->_tracks.erase(track);
+                else ++track;
+            }
+
+            VHHand records[2] = {};
+            VHHeader packet = header;
+            for (const auto& observation : observations) {
+                if (packet.count == 2) break;
+                VHHand &hand = records[packet.count];
+                hand.side = observation.side;
+                hand.fingerCapture = header.capture;
+                const auto &wrist = observation.landmarks[0];
+
+                float best = .32f;
+                for (const auto& track : self->_tracks) {
+                    if (packet.count && track.first == records[0].identity) continue;
+                    float dx = wrist.x - track.second.wrist.x;
+                    float dy = wrist.y - track.second.wrist.y;
+                    float cost = std::hypot(dx, dy) + (hand.side == track.second.side ? 0 : .06f);
+                    if (cost < best) {
+                        best = cost;
+                        hand.identity = track.first;
                     }
                 }
-            }
-            records.push_back(hand);regions.push_back(region);
-            if(records.size()==2)break;
-        }
-        // Pose packets leave before finger inference is scheduled. No second
-        // full-image neural palm detector, no unbounded capture/inference queue.
-        VHHeader h=header;h.count=(uint8_t)records.size();
-        NSMutableData *data=[NSMutableData dataWithBytes:&h length:sizeof(h)];
-        for(const auto&hand:records)[data appendBytes:&hand length:sizeof(hand)];
-        if(self.frame&&self->_wanted)self.frame(data);
-        NSProcessInfoThermalState thermal=NSProcessInfo.processInfo.thermalState;
-        double fingerFPS=thermal>=NSProcessInfoThermalStateCritical?5.:(thermal>=NSProcessInfoThermalStateSerious?10.:15.);
-        if(ok&&!regions.empty()&&header.capture-self->_lastFinger>=1./fingerFPS&&!self->_fingerBusy.exchange(true)){
-            self->_lastFinger=header.capture;CVPixelBufferRetain(scaled);
-            dispatch_async(self->_fingerQueue,^{@autoreleasepool {
-                NSError *fingerError=nil;
-                if(self->_wanted&&self->_request){
-                    auto results=[self->_request fingers:scaled regions:regions error:&fingerError];
-                    if(!fingerError){std::lock_guard<std::mutex> lock(self->_fingerMutex);
-                        for(const auto&hand:results)for(const auto&region:regions)if(hand.identity==region.identity){
-                            self->_fingers[hand.identity]={hand,header.capture,region.landmarks[0]};break;
-                        }
-                    }else NSLog(@"Finger inference: %@",fingerError);
+                if (!hand.identity) hand.identity = self->_nextTrack++;
+                self->_tracks[hand.identity] = {wrist, header.capture, hand.side};
+
+                for (int j = 0; j < 21; ++j) {
+                    const auto &point = observation.landmarks[j];
+                    const auto &world = observation.world[j];
+                    hand.landmarks[j][0] = std::clamp(point.x, 0.f, 1.f);
+                    hand.landmarks[j][1] = std::clamp(point.y, 0.f, 1.f);
+                    // The model gates presence for the whole hand, not individual joints.
+                    hand.landmarks[j][2] = 1;
+                    hand.world[j][0] = world.x;
+                    hand.world[j][1] = world.y;
+                    hand.world[j][2] = world.z;
                 }
-                CVPixelBufferRelease(scaled);self->_fingerBusy=false;
-            }});
+                ++packet.count;
+            }
+
+            NSMutableData *data = [NSMutableData dataWithBytes:&packet length:sizeof(packet)];
+            [data appendBytes:records length:packet.count * sizeof(VHHand)];
+            if (self.frame && self->_wanted) self.frame(data);
+            self->_busy = false;
         }
-        if(!ok)NSLog(@"Vision: %@",error);
-        static double total=0;static unsigned count=0;
-        total+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();
-        if(++count==120){NSLog(@"Vision pose mean %.2f ms; capture 30 FPS, fingers <=15 FPS independent",total/count);count=0;total=0;}
-        CVPixelBufferRelease(scaled);self->_busy=false;
-    }});
+    });
 }
 
 - (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; if(_pool)CVPixelBufferPoolRelease(_pool); }

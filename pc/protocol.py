@@ -14,7 +14,7 @@ class Hand:
     track_id: int
     side: int  # 0 unknown, 1 left, 2 right
     palm: int  # 0 unknown, +/-1 heuristic only, never a hard constraint
-    points: np.ndarray  # x right, y down, Vision per-joint confidence
+    points: np.ndarray  # x right, y down, landmark validity/confidence
     world: np.ndarray = None
     position: np.ndarray = None
     quaternion: np.ndarray = None

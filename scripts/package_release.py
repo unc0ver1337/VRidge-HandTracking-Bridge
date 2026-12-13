@@ -35,7 +35,6 @@ def package(ipa,windows,ios,output,commit,ci_run):
     for name in ('VRidgeHandTracking.dylib','load-commands.txt','coreml-parity.json'):
         files['iOS/library/'+name]=(ios/name).read_bytes()
     files.update({'iOS/library/'+name:data for name,data in models.items()})
-    files['GlassVR/driver_glassvr.dll']=(ROOT/'artifacts/driver_glassvr-visibility-fix.dll').read_bytes()
     for path in (ROOT/'patches').glob('*.patch'):files['GlassVR/patches/'+path.name]=path.read_bytes()
     for path in (ROOT/'docs').glob('*.md'):files['docs/'+path.name]=path.read_bytes()
     for name in ('README.md','THIRD_PARTY.md','LICENSE','VERSION','docs/VALIDATION.md','third_party/MediaPipe-LICENSE.txt','third_party/FastHands-LICENSE.txt'):
@@ -44,7 +43,7 @@ def package(ipa,windows,ios,output,commit,ci_run):
         if not name:continue
         if Path(name).suffix.lower() in ('.ipa','.p12','.mobileprovision','.key','.exe','.dll','.dylib','.zip'):raise ValueError('private binary in git index')
         files['Source/'+name]=(ROOT/name).read_bytes()
-    files['BUILD.json']=json.dumps({'project':'VRidge Hand Tracking Bridge','version':version,'backend':'Vision palm PnP + independent Core ML fingers','source_commit':commit,'ci_run':ci_run,'ipa_signed':False,'device_verified':False,'bundle_id':info['CFBundleIdentifier'],'network':'MPBR/v3 UDP39580','hardware_runtime_started_during_build':False,'manual_centering':True,'capture_target_fps':30,'fingers_max_fps':15},indent=2).encode()
+    files['BUILD.json']=json.dumps({'project':'VRidge Hand Tracking Bridge','version':version,'backend':'MediaPipe Core ML hand tracking and planar palm PnP','source_commit':commit,'ci_run':ci_run,'ipa_signed':False,'device_verified':False,'bundle_id':info['CFBundleIdentifier'],'network':'MPBR/v3 UDP39580','hardware_runtime_started_during_build':False,'manual_centering':True,'capture_target_fps':30},indent=2).encode()
     files['SHA256SUMS.txt']=''.join(hashlib.sha256(data).hexdigest()+'  '+name+'\n' for name,data in sorted(files.items())).encode()
     output.parent.mkdir(exist_ok=True,parents=True)
     temp=output.with_suffix('.zip.tmp')
